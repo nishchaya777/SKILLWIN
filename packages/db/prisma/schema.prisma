@@ -1,0 +1,685 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String    @id @default(uuid()) @db.Uuid
+  username      String    @unique @db.VarChar(30)
+  email         String    @unique @db.VarChar(255)
+  phone         String    @unique @db.VarChar(15)
+  passwordHash  String    @map("password_hash") @db.VarChar(255)
+  displayName   String?   @map("display_name") @db.VarChar(100)
+  avatarUrl     String?   @map("avatar_url")
+  dateOfBirth   DateTime  @map("date_of_birth") @db.Date
+
+  status        String    @default("active") @db.VarChar(20)
+  kycStatus     String    @default("pending") @map("kyc_status") @db.VarChar(20)
+  emailVerified Boolean   @default(false) @map("email_verified")
+  phoneVerified Boolean   @default(false) @map("phone_verified")
+
+  totalGames    Int       @default(0) @map("total_games")
+  totalWins     Int       @default(0) @map("total_wins")
+  winRate       Decimal   @default(0.00) @map("win_rate") @db.Decimal(5, 2)
+  skillRating   Int       @default(1000) @map("skill_rating")
+
+  state         String?   @db.VarChar(50)
+  pincode       String?   @db.VarChar(6)
+
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+  lastLoginAt   DateTime? @map("last_login_at") @db.Timestamptz
+
+  wallet            Wallet?
+  kycDocuments      KycDocument[]
+  transactions      Transaction[]
+  playerLives       PlayerLives?
+  tournamentEntries TournamentEntry[]
+  leaderboards      Leaderboard[]
+  globalRankings    GlobalRanking[]
+  notifications     Notification[]
+  fraudFlags        FraudFlag[]
+  gameSessions1     GameSession[]     @relation("Player1")
+  gameSessions2     GameSession[]     @relation("Player2")
+  gameSessionsWon   GameSession[]     @relation("Winner")
+  gameMoves         GameMove[]
+  propertiesAwarded  Property[]        @relation("AwardedTo")
+  auditLogs          AuditLog[]        @relation("AffectedUser")
+  playerProgression  PlayerProgression?
+  playerBadges       PlayerBadge[]
+  lifePurchases      LifePurchase[]
+  propertyTransfers  PropertyTransfer[] @relation("TransferWinner")
+
+  @@index([email])
+  @@index([phone])
+  @@index([username])
+  @@index([skillRating(sort: Desc)])
+  @@index([state])
+  @@map("users")
+}
+
+model KycDocument {
+  id                  String    @id @default(uuid()) @db.Uuid
+  userId              String    @map("user_id") @db.Uuid
+  documentType        String    @map("document_type") @db.VarChar(20)
+  documentNumberEnc   String    @map("document_number_enc") @db.VarChar(500)
+  documentHash        String    @map("document_hash") @db.VarChar(64)
+  documentUrl         String    @map("document_url")
+  nameOnDocument      String?   @map("name_on_document") @db.VarChar(200)
+  verificationStatus  String    @default("pending") @map("verification_status") @db.VarChar(20)
+  verifiedBy          String?   @map("verified_by") @db.Uuid
+  verifiedAt          DateTime? @map("verified_at") @db.Timestamptz
+  rejectionReason     String?   @map("rejection_reason")
+  apiVerified         Boolean   @default(false) @map("api_verified")
+  apiResponse         Json?     @map("api_response")
+  livenessScore       Decimal?  @map("liveness_score") @db.Decimal(5, 2)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  expiresAt           DateTime? @map("expires_at") @db.Timestamptz
+
+  user     User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  verifier AdminUser? @relation(fields: [verifiedBy], references: [id])
+
+  @@unique([userId, documentType])
+  @@index([documentHash])
+  @@map("kyc_documents")
+}
+
+model Wallet {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @unique @map("user_id") @db.Uuid
+  balance         Decimal  @default(0.00) @db.Decimal(12, 2)
+  lockedBalance   Decimal  @default(0.00) @map("locked_balance") @db.Decimal(12, 2)
+  totalDeposited  Decimal  @default(0.00) @map("total_deposited") @db.Decimal(14, 2)
+  totalWithdrawn  Decimal  @default(0.00) @map("total_withdrawn") @db.Decimal(14, 2)
+  totalWon        Decimal  @default(0.00) @map("total_won") @db.Decimal(14, 2)
+  totalFeesPaid   Decimal  @default(0.00) @map("total_fees_paid") @db.Decimal(14, 2)
+  currency        String   @default("INR") @db.VarChar(3)
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user         User          @relation(fields: [userId], references: [id])
+  transactions Transaction[]
+
+  @@map("wallets")
+}
+
+model Transaction {
+  id              String   @id @default(uuid()) @db.Uuid
+  walletId        String   @map("wallet_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  type            String   @db.VarChar(30)
+  amount          Decimal  @db.Decimal(12, 2)
+  balanceBefore   Decimal  @map("balance_before") @db.Decimal(12, 2)
+  balanceAfter    Decimal  @map("balance_after") @db.Decimal(12, 2)
+  tournamentId    String?  @map("tournament_id") @db.Uuid
+  referenceId     String?  @map("reference_id") @db.VarChar(100)
+  gateway         String?  @db.VarChar(20)
+  gatewayTxnId    String?  @map("gateway_txn_id") @db.VarChar(100)
+  gatewayOrderId  String?  @map("gateway_order_id") @db.VarChar(100)
+  gatewayStatus   String?  @map("gateway_status") @db.VarChar(20)
+  tdsAmount       Decimal  @default(0) @map("tds_amount") @db.Decimal(10, 2)
+  gstAmount       Decimal  @default(0) @map("gst_amount") @db.Decimal(10, 2)
+  status          String   @default("pending") @db.VarChar(20)
+  metadata        Json     @default("{}")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  wallet Wallet @relation(fields: [walletId], references: [id])
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([walletId])
+  @@index([userId])
+  @@index([type])
+  @@index([createdAt(sort: Desc)])
+  @@index([gatewayTxnId])
+  @@map("transactions")
+}
+
+model Property {
+  id               String    @id @default(uuid()) @db.Uuid
+  ownerId          String?   @map("owner_id") @db.Uuid
+  ownerName        String    @map("owner_name") @db.VarChar(200)
+  ownerPhone       String    @map("owner_phone") @db.VarChar(15)
+  ownerEmail       String?   @map("owner_email") @db.VarChar(255)
+  title            String    @db.VarChar(300)
+  description      String?
+  propertyType     String    @map("property_type") @db.VarChar(30)
+  addressLine1     String    @map("address_line1") @db.VarChar(500)
+  addressLine2     String?   @map("address_line2") @db.VarChar(500)
+  city             String    @db.VarChar(100)
+  state            String    @db.VarChar(50)
+  pincode          String    @db.VarChar(6)
+  latitude         Decimal?  @db.Decimal(10, 8)
+  longitude        Decimal?  @db.Decimal(11, 8)
+  areaSqft         Decimal   @map("area_sqft") @db.Decimal(10, 2)
+  areaGaj          Decimal?  @map("area_gaj") @db.Decimal(10, 2)
+  rooms            Int       @default(0)
+  bathrooms        Int       @default(0)
+  kitchens         Int       @default(0)
+  floors           Int       @default(1)
+  hasParking       Boolean   @default(false) @map("has_parking")
+  hasGarden        Boolean   @default(false) @map("has_garden")
+  constructionYear Int?      @map("construction_year")
+  furnishing       String?   @db.VarChar(20)
+  internalPrice    Decimal   @map("internal_price") @db.Decimal(14, 2)
+  prizeWorth       Decimal   @map("prize_worth") @db.Decimal(14, 2)
+  serviceFeePct    Decimal   @map("service_fee_pct") @db.Decimal(5, 2)
+  serviceFeeAmount Decimal   @map("service_fee_amount") @db.Decimal(14, 2)
+  photos           Json      @default("[]")
+  coverPhotoUrl    String?   @map("cover_photo_url")
+  status           String    @default("draft") @db.VarChar(20)
+  escrowStatus     String?   @map("escrow_status") @db.VarChar(20)
+  addressHash      String?   @map("address_hash") @db.VarChar(64)
+  verifiedBy       String?   @map("verified_by") @db.Uuid
+  verifiedAt       DateTime? @map("verified_at") @db.Timestamptz
+  rejectionReason  String?   @map("rejection_reason")
+  tournamentId     String?   @unique @map("tournament_id") @db.Uuid
+  awardedTo        String?   @map("awarded_to") @db.Uuid
+  awardedAt        DateTime? @map("awarded_at") @db.Timestamptz
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  owner              PropertyOwner?     @relation(fields: [ownerId], references: [id])
+  verifier           AdminUser?         @relation(fields: [verifiedBy], references: [id])
+  tournament         Tournament?        @relation(fields: [tournamentId], references: [id])
+  winner             User?              @relation("AwardedTo", fields: [awardedTo], references: [id])
+  documents          PropertyDocument[]
+  escrowAgreements   EscrowAgreement[]
+  ownerPayouts       OwnerPayout[]
+  propertyTransfers  PropertyTransfer[]
+
+  @@index([status])
+  @@index([city])
+  @@index([propertyType])
+  @@index([prizeWorth])
+  @@index([ownerId])
+  @@index([addressHash])
+  @@map("properties")
+}
+
+model PropertyDocument {
+  id                  String    @id @default(uuid()) @db.Uuid
+  propertyId          String    @map("property_id") @db.Uuid
+  documentType        String    @map("document_type") @db.VarChar(30)
+  documentUrl         String    @map("document_url")
+  fileName            String?   @map("file_name") @db.VarChar(255)
+  fileSizeBytes       Int?      @map("file_size_bytes")
+  verificationStatus  String    @default("pending") @map("verification_status") @db.VarChar(20)
+  verifiedBy          String?   @map("verified_by") @db.Uuid
+  verifiedAt          DateTime? @map("verified_at") @db.Timestamptz
+  notes               String?
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  property Property   @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  verifier AdminUser? @relation(fields: [verifiedBy], references: [id])
+
+  @@index([propertyId])
+  @@map("property_documents")
+}
+
+model Tournament {
+  id                   String    @id @default(uuid()) @db.Uuid
+  name                 String    @db.VarChar(300)
+  description          String?
+  slug                 String?   @unique @db.VarChar(300)
+  gameType             String    @map("game_type") @db.VarChar(30)
+  gameConfig           Json      @default("{}") @map("game_config")
+  propertyId           String?   @map("property_id") @db.Uuid
+  prizeDescription     String?   @map("prize_description")
+  prizeWorth           Decimal?  @map("prize_worth") @db.Decimal(14, 2)
+  entryFee             Decimal   @map("entry_fee") @db.Decimal(10, 2)
+  maxParticipants      Int       @map("max_participants")
+  minParticipants      Int       @default(10) @map("min_participants")
+  currentParticipants  Int       @default(0) @map("current_participants")
+  registrationStart    DateTime  @map("registration_start") @db.Timestamptz
+  registrationEnd      DateTime  @map("registration_end") @db.Timestamptz
+  startDate            DateTime  @map("start_date") @db.Timestamptz
+  endDate              DateTime  @map("end_date") @db.Timestamptz
+  tournamentType       String    @default("weekly") @map("tournament_type") @db.VarChar(20)
+  roundStructure       Json      @default("[]") @map("round_structure")
+  status               String    @default("draft") @db.VarChar(20)
+  totalFeesCollected   Decimal   @default(0) @map("total_fees_collected") @db.Decimal(14, 2)
+  createdBy            String?   @map("created_by") @db.Uuid
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  property     Property?
+  creator      AdminUser?        @relation(fields: [createdBy], references: [id])
+  entries      TournamentEntry[]
+  sessions     GameSession[]
+  leaderboards Leaderboard[]
+
+  @@index([status])
+  @@index([gameType])
+  @@index([startDate])
+  @@map("tournaments")
+}
+
+model TournamentEntry {
+  id              String    @id @default(uuid()) @db.Uuid
+  tournamentId    String    @map("tournament_id") @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  transactionId   String?   @map("transaction_id") @db.Uuid
+  status          String    @default("registered") @db.VarChar(20)
+  score           Int       @default(0)
+  rank            Int?
+  gamesPlayed     Int       @default(0) @map("games_played")
+  gamesWon        Int       @default(0) @map("games_won")
+  gamesDrawn      Int       @default(0) @map("games_drawn")
+  gamesLost       Int       @default(0) @map("games_lost")
+  currentRound    Int       @default(1) @map("current_round")
+  joinedAt        DateTime  @default(now()) @map("joined_at") @db.Timestamptz
+  eliminatedAt    DateTime? @map("eliminated_at") @db.Timestamptz
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id])
+  user       User       @relation(fields: [userId], references: [id])
+
+  @@unique([tournamentId, userId])
+  @@index([tournamentId])
+  @@index([userId])
+  @@index([tournamentId, score(sort: Desc)])
+  @@map("tournament_entries")
+}
+
+model Leaderboard {
+  id              String   @id @default(uuid()) @db.Uuid
+  tournamentId    String   @map("tournament_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  rank            Int
+  score           Int
+  gamesPlayed     Int      @default(0) @map("games_played")
+  gamesWon        Int      @default(0) @map("games_won")
+  winStreak       Int      @default(0) @map("win_streak")
+  bestStreak      Int      @default(0) @map("best_streak")
+  avgTimePerMove  Decimal? @map("avg_time_per_move") @db.Decimal(8, 2)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id])
+  user       User       @relation(fields: [userId], references: [id])
+
+  @@unique([tournamentId, userId])
+  @@index([tournamentId, rank])
+  @@map("leaderboards")
+}
+
+model PlayerLives {
+  id                      String    @id @default(uuid()) @db.Uuid
+  userId                  String    @unique @map("user_id") @db.Uuid
+  livesRemaining          Int       @default(3) @map("lives_remaining")
+  maxLives                Int       @default(3) @map("max_lives")
+  weekStartDate           DateTime  @map("week_start_date") @db.Date
+  livesLostThisWeek       Int       @default(0) @map("lives_lost_this_week")
+  extraLivesEarned        Int       @default(0) @map("extra_lives_earned")
+  livesPurchasedThisWeek  Int       @default(0) @map("lives_purchased_this_week")
+  currentWinStreak        Int       @default(0) @map("current_win_streak")
+  streakForExtraLife      Int       @default(3) @map("streak_for_extra_life")
+  lastLifeLostAt          DateTime? @map("last_life_lost_at") @db.Timestamptz
+  lastResetAt             DateTime  @default(now()) @map("last_reset_at") @db.Timestamptz
+  updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("player_lives")
+}
+
+model GameSession {
+  id              String    @id @default(uuid()) @db.Uuid
+  tournamentId    String?   @map("tournament_id") @db.Uuid
+  roundNumber     Int?      @map("round_number")
+  gameType        String    @map("game_type") @db.VarChar(30)
+  player1Id       String    @map("player1_id") @db.Uuid
+  player2Id       String?   @map("player2_id") @db.Uuid
+  status          String    @default("waiting") @db.VarChar(20)
+  winnerId        String?   @map("winner_id") @db.Uuid
+  resultType      String?   @map("result_type") @db.VarChar(20)
+  player1Score    Int       @default(0) @map("player1_score")
+  player2Score    Int       @default(0) @map("player2_score")
+  gameState       Json      @default("{}") @map("game_state")
+  timeControl     Json?     @map("time_control")
+  player1TimeLeft Int?      @map("player1_time_left")
+  player2TimeLeft Int?      @map("player2_time_left")
+  cheatScore      Decimal   @default(0) @map("cheat_score") @db.Decimal(5, 2)
+  flagged         Boolean   @default(false)
+  startedAt       DateTime? @map("started_at") @db.Timestamptz
+  endedAt         DateTime? @map("ended_at") @db.Timestamptz
+  durationSeconds Int?      @map("duration_seconds")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  tournament Tournament? @relation(fields: [tournamentId], references: [id])
+  player1    User        @relation("Player1", fields: [player1Id], references: [id])
+  player2    User?       @relation("Player2", fields: [player2Id], references: [id])
+  winner     User?       @relation("Winner", fields: [winnerId], references: [id])
+  moves      GameMove[]
+
+  @@index([tournamentId])
+  @@index([player1Id])
+  @@index([player2Id])
+  @@index([status])
+  @@map("game_sessions")
+}
+
+model GameMove {
+  id              String   @id @default(uuid()) @db.Uuid
+  sessionId       String   @map("session_id") @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  moveNumber      Int      @map("move_number")
+  moveData        Json     @map("move_data")
+  timeTakenMs     Int      @map("time_taken_ms")
+  clockRemaining  Int?     @map("clock_remaining")
+  tabSwitches     Int      @default(0) @map("tab_switches")
+  focusLost       Boolean  @default(false) @map("focus_lost")
+  clientMetadata  Json     @default("{}") @map("client_metadata")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  session GameSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  user    User        @relation(fields: [userId], references: [id])
+
+  @@index([sessionId, moveNumber])
+  @@index([userId])
+  @@map("game_moves")
+}
+
+model FraudFlag {
+  id          String    @id @default(uuid()) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  sessionId   String?   @map("session_id") @db.Uuid
+  flagType    String    @map("flag_type") @db.VarChar(30)
+  severity    String    @db.VarChar(10)
+  confidence  Decimal?  @db.Decimal(5, 2)
+  details     Json
+  status      String    @default("open") @db.VarChar(20)
+  reviewedBy  String?   @map("reviewed_by") @db.Uuid
+  reviewedAt  DateTime? @map("reviewed_at") @db.Timestamptz
+  resolution  String?
+  actionTaken String?   @map("action_taken") @db.VarChar(30)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user     User       @relation(fields: [userId], references: [id])
+  reviewer AdminUser? @relation(fields: [reviewedBy], references: [id])
+
+  @@index([userId])
+  @@index([status])
+  @@index([severity])
+  @@map("fraud_flags")
+}
+
+model AdminUser {
+  id            String    @id @default(uuid()) @db.Uuid
+  name          String    @db.VarChar(200)
+  email         String    @unique @db.VarChar(255)
+  passwordHash  String    @map("password_hash") @db.VarChar(255)
+  phone         String?   @db.VarChar(15)
+  role          String    @db.VarChar(20)
+  permissions   Json      @default("[]")
+  isActive      Boolean   @default(true) @map("is_active")
+  lastLoginAt   DateTime? @map("last_login_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  kycDocuments      KycDocument[]
+  ownerKycDocuments OwnerKycDocument[]
+  properties        Property[]
+  propertyDocuments PropertyDocument[]
+  tournaments       Tournament[]
+  fraudFlags        FraudFlag[]
+  auditLogs         AuditLog[]
+
+  @@map("admin_users")
+}
+
+model AuditLog {
+  id          String   @id @default(uuid()) @db.Uuid
+  adminId     String?  @map("admin_id") @db.Uuid
+  userId      String?  @map("user_id") @db.Uuid
+  action      String   @db.VarChar(50)
+  entityType  String?  @map("entity_type") @db.VarChar(30)
+  entityId    String?  @map("entity_id") @db.Uuid
+  details     Json     @default("{}")
+  ipAddress   String?  @map("ip_address") @db.VarChar(45)
+  userAgent   String?  @map("user_agent")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  admin        AdminUser? @relation(fields: [adminId], references: [id])
+  affectedUser User?      @relation("AffectedUser", fields: [userId], references: [id])
+
+  @@index([adminId])
+  @@index([action])
+  @@index([createdAt(sort: Desc)])
+  @@map("audit_log")
+}
+
+model Notification {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @map("user_id") @db.Uuid
+  type      String    @db.VarChar(30)
+  title     String    @db.VarChar(200)
+  body      String
+  data      Json      @default("{}")
+  isRead    Boolean   @default(false) @map("is_read")
+  readAt    DateTime? @map("read_at") @db.Timestamptz
+  channel   String    @default("in_app") @db.VarChar(20)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId, isRead, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model BlockedState {
+  id           String   @id @default(uuid()) @db.Uuid
+  stateName    String   @unique @map("state_name") @db.VarChar(50)
+  stateCode    String   @unique @map("state_code") @db.VarChar(5)
+  reason       String?
+  blockedSince DateTime @map("blocked_since") @db.Date
+  isActive     Boolean  @default(true) @map("is_active")
+
+  @@map("blocked_states")
+}
+
+model GlobalRanking {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @map("user_id") @db.Uuid
+  gameType    String   @map("game_type") @db.VarChar(30)
+  eloRating   Int      @default(1000) @map("elo_rating")
+  rank        Int?
+  tier        String   @default("bronze") @db.VarChar(20)
+  totalGames  Int      @default(0) @map("total_games")
+  totalWins   Int      @default(0) @map("total_wins")
+  totalDraws  Int      @default(0) @map("total_draws")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@unique([userId, gameType])
+  @@index([gameType, rank])
+  @@map("global_rankings")
+}
+
+// ── Phase 5: Production Models ──────────────────────────────────────
+
+model PropertyOwner {
+  id            String    @id @default(uuid()) @db.Uuid
+  email         String    @unique @db.VarChar(255)
+  phone         String    @unique @db.VarChar(15)
+  passwordHash  String    @map("password_hash") @db.VarChar(255)
+  name          String    @db.VarChar(200)
+  businessName  String?   @map("business_name") @db.VarChar(300)
+  kycStatus     String    @default("pending") @map("kyc_status") @db.VarChar(20)
+  bankDetails   Json      @default("{}") @map("bank_details")
+  isActive      Boolean   @default(true) @map("is_active")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt     DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  properties       Property[]
+  kycDocuments     OwnerKycDocument[]
+  escrowAgreements EscrowAgreement[]
+  payouts          OwnerPayout[]
+
+  @@index([email])
+  @@index([phone])
+  @@map("property_owners")
+}
+
+model OwnerKycDocument {
+  id                  String    @id @default(uuid()) @db.Uuid
+  ownerId             String    @map("owner_id") @db.Uuid
+  documentType        String    @map("document_type") @db.VarChar(20)
+  documentUrl         String    @map("document_url")
+  verificationStatus  String    @default("pending") @map("verification_status") @db.VarChar(20)
+  verifiedBy          String?   @map("verified_by") @db.Uuid
+  verifiedAt          DateTime? @map("verified_at") @db.Timestamptz
+  rejectionReason     String?   @map("rejection_reason")
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  owner    PropertyOwner @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  verifier AdminUser?    @relation(fields: [verifiedBy], references: [id])
+
+  @@unique([ownerId, documentType])
+  @@index([ownerId])
+  @@map("owner_kyc_documents")
+}
+
+model EscrowAgreement {
+  id                     String    @id @default(uuid()) @db.Uuid
+  propertyId             String    @map("property_id") @db.Uuid
+  ownerId                String    @map("owner_id") @db.Uuid
+  status                 String    @default("pending") @db.VarChar(20)
+  agreementUrl           String?   @map("agreement_url")
+  signedAt               DateTime? @map("signed_at") @db.Timestamptz
+  securityDepositAmount  Decimal?  @map("security_deposit_amount") @db.Decimal(14, 2)
+  releaseConditions      Json      @default("{}") @map("release_conditions")
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  property Property      @relation(fields: [propertyId], references: [id])
+  owner    PropertyOwner  @relation(fields: [ownerId], references: [id])
+
+  @@index([propertyId])
+  @@index([ownerId])
+  @@index([status])
+  @@map("escrow_agreements")
+}
+
+model PricingConfig {
+  id              String   @id @default(uuid()) @db.Uuid
+  propertyType    String   @map("property_type") @db.VarChar(30)
+  minPrice        Decimal  @map("min_price") @db.Decimal(14, 2)
+  maxPrice        Decimal  @map("max_price") @db.Decimal(14, 2)
+  serviceFeePct   Decimal  @map("service_fee_pct") @db.Decimal(5, 2)
+  gstRate         Decimal  @default(28) @map("gst_rate") @db.Decimal(5, 2)
+  platformFeePct  Decimal  @map("platform_fee_pct") @db.Decimal(5, 2)
+  isActive        Boolean  @default(true) @map("is_active")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([propertyType])
+  @@map("pricing_configs")
+}
+
+model OwnerPayout {
+  id            String    @id @default(uuid()) @db.Uuid
+  ownerId       String    @map("owner_id") @db.Uuid
+  propertyId    String    @map("property_id") @db.Uuid
+  tournamentId  String?   @map("tournament_id") @db.Uuid
+  amount        Decimal   @db.Decimal(14, 2)
+  gstAmount     Decimal   @default(0) @map("gst_amount") @db.Decimal(10, 2)
+  tdsAmount     Decimal   @default(0) @map("tds_amount") @db.Decimal(10, 2)
+  netAmount     Decimal   @map("net_amount") @db.Decimal(14, 2)
+  status        String    @default("pending") @db.VarChar(20)
+  bankRef       String?   @map("bank_ref") @db.VarChar(100)
+  paidAt        DateTime? @map("paid_at") @db.Timestamptz
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  owner    PropertyOwner @relation(fields: [ownerId], references: [id])
+  property Property      @relation(fields: [propertyId], references: [id])
+
+  @@index([ownerId])
+  @@index([status])
+  @@map("owner_payouts")
+}
+
+model PropertyTransfer {
+  id              String    @id @default(uuid()) @db.Uuid
+  propertyId      String    @map("property_id") @db.Uuid
+  tournamentId    String?   @map("tournament_id") @db.Uuid
+  winnerId        String    @map("winner_id") @db.Uuid
+  status          String    @default("pending") @db.VarChar(30)
+  transferDocs    Json      @default("{}") @map("transfer_docs")
+  registryDate    DateTime? @map("registry_date") @db.Date
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  property Property @relation(fields: [propertyId], references: [id])
+  winner   User     @relation("TransferWinner", fields: [winnerId], references: [id])
+
+  @@index([propertyId])
+  @@index([winnerId])
+  @@index([status])
+  @@map("property_transfers")
+}
+
+model LifePurchase {
+  id              String   @id @default(uuid()) @db.Uuid
+  userId          String   @map("user_id") @db.Uuid
+  amount          Decimal  @default(49.00) @db.Decimal(10, 2)
+  transactionId   String?  @map("transaction_id") @db.Uuid
+  purchasedAt     DateTime @default(now()) @map("purchased_at") @db.Timestamptz
+  weekOf          DateTime @map("week_of") @db.Date
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([weekOf])
+  @@map("life_purchases")
+}
+
+model PlayerProgression {
+  id                    String   @id @default(uuid()) @db.Uuid
+  userId                String   @unique @map("user_id") @db.Uuid
+  xp                    Int      @default(0)
+  level                 Int      @default(1)
+  currentTierXp         Int      @default(0) @map("current_tier_xp")
+  nextTierXp            Int      @default(100) @map("next_tier_xp")
+  totalGamesPlayed      Int      @default(0) @map("total_games_played")
+  achievementsUnlocked  Int      @default(0) @map("achievements_unlocked")
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("player_progressions")
+}
+
+model Achievement {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(50)
+  name        String   @db.VarChar(100)
+  description String
+  category    String   @db.VarChar(30)
+  xpReward    Int      @map("xp_reward")
+  iconUrl     String?  @map("icon_url")
+  criteria    Json     @default("{}")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  playerBadges PlayerBadge[]
+
+  @@index([category])
+  @@map("achievements")
+}
+
+model PlayerBadge {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  achievementId String   @map("achievement_id") @db.Uuid
+  unlockedAt    DateTime @default(now()) @map("unlocked_at") @db.Timestamptz
+
+  user        User        @relation(fields: [userId], references: [id])
+  achievement Achievement @relation(fields: [achievementId], references: [id])
+
+  @@unique([userId, achievementId])
+  @@index([userId])
+  @@map("player_badges")
+}

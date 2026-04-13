@@ -1,0 +1,42 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+
+# Build
+dist/
+.next/
+.turbo/
+*.tsbuildinfo
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Keys (RS256)
+packages/api/keys/*.pem
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+
+# Testing
+coverage/
+
+# Prisma
+packages/db/prisma/migrations/**/migration_lock.toml
+
+# Docker volumes
+pgdata/
+redisdata/
+miniodata/
+
+# Generated PDFs
+*.pdf
+
+# Logs
+*.log
+npm-debug.log*
